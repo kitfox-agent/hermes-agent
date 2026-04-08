@@ -106,6 +106,10 @@ def _get_extraction_model() -> Optional[str]:
     return os.getenv("AUXILIARY_WEB_EXTRACT_MODEL", "").strip() or None
 
 
+_cdp_override_cache_raw: Optional[str] = None
+_cdp_override_cache_resolved: Optional[str] = None
+
+
 def _resolve_cdp_override(cdp_url: str) -> str:
     """Normalize a user-supplied CDP endpoint into a concrete connectable URL.
 
@@ -173,7 +177,16 @@ def _get_cdp_override() -> str:
     both Browserbase and the local headless launcher and connect directly to
     the supplied Chrome DevTools Protocol endpoint.
     """
-    return _resolve_cdp_override(os.environ.get("BROWSER_CDP_URL", ""))
+    global _cdp_override_cache_raw, _cdp_override_cache_resolved
+
+    raw = os.environ.get("BROWSER_CDP_URL", "")
+    if raw == _cdp_override_cache_raw and _cdp_override_cache_resolved is not None:
+        return _cdp_override_cache_resolved
+
+    resolved = _resolve_cdp_override(raw)
+    _cdp_override_cache_raw = raw
+    _cdp_override_cache_resolved = resolved
+    return resolved
 
 
 # ============================================================================
