@@ -77,7 +77,17 @@ from tools.browser_providers.browser_use import BrowserUseProvider
 logger = logging.getLogger(__name__)
 
 # Standard PATH entries for environments with minimal PATH (e.g. systemd services)
+# Also includes common node installation locations as fallbacks.
 _SANE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# Additional common node locations — used when shutil.which("node") returns None
+# and we need to fall back to known system-wide node installations.
+_NODE_FALLBACK_PATHS = [
+    "/usr/bin/node",
+    "/usr/local/bin/node",
+    "/opt/node/bin/node",
+    "/opt/homebrew/bin/node",
+]
 
 # Throttle screenshot cleanup to avoid repeated full directory scans.
 _last_screenshot_cleanup_by_dir: dict[str, float] = {}
@@ -803,6 +813,23 @@ def _run_browser_command(
         existing_path = browser_env.get("PATH", "")
         path_parts = [p for p in existing_path.split(":") if p]
         candidate_dirs = [hermes_node_bin] + [p for p in _SANE_PATH.split(":") if p]
+
+        # Also include wherever node itself is found — this ensures the
+        # agent-browser shebang (#!/usr/bin/env node) resolves correctly even
+        # when Hermes is run from environments with a stripped PATH.
+        node_which = shutil.which("node")
+        if node_which:
+            node_bin_dir = str(Path(node_which).parent)
+            if node_bin_dir not in path_parts:
+                path_parts.insert(0, node_bin_dir)
+        else:
+            for node_path in _NODE_FALLBACK_PATHS:
+                node_bin = Path(node_path)
+                if node_bin.exists():
+                    node_bin_dir = str(node_bin.parent)
+                    if node_bin_dir not in path_parts:
+                        path_parts.insert(0, node_bin_dir)
+                    break
 
         for part in reversed(candidate_dirs):
             if os.path.isdir(part) and part not in path_parts:
