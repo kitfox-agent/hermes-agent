@@ -755,6 +755,24 @@ BROWSER_TOOL_SCHEMAS = [
         }
     },
     {
+        "name": "browser_tabs",
+        "description": "Manage browser tabs. action='list' returns all open tabs with their indices; action='new' opens target=<url> in a new tab; action='close' closes target=<tab_index>; action='<n>' (a numeric string like '2') switches to that tab. Requires browser_navigate to have been called first. Not supported on the Camofox backend.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "description": "'list', 'new', 'close', or a numeric tab index (e.g. '2') to switch"
+                },
+                "target": {
+                    "type": "string",
+                    "description": "For action='new': the URL to open. For action='close': the tab index to close. Unused otherwise."
+                }
+            },
+            "required": ["action"]
+        }
+    },
+    {
         "name": "browser_get_images",
         "description": "Get a list of all images on the current page with their URLs and alt text. Useful for finding images to analyze with the vision tool. Requires browser_navigate to be called first.",
         "parameters": {
@@ -1672,6 +1690,71 @@ def browser_press(key: str, task_id: Optional[str] = None) -> str:
         }, ensure_ascii=False)
 
 
+def browser_tabs(
+    action: str,
+    target: Optional[str] = None,
+    task_id: Optional[str] = None,
+) -> str:
+    """List, open, close, or switch browser tabs.
+
+    Wraps agent-browser's `tab` subcommand. Actions map to:
+      - "list"  -> list all open tabs with indices
+      - "new"   -> open `target` (a URL) in a new tab
+      - "close" -> close tab at index `target`
+      - "<n>"   -> switch to tab at that numeric index
+
+    Args:
+        action: 'list', 'new', 'close', or a numeric tab index (e.g. '2')
+        target: For 'new', the URL. For 'close', the tab index. Unused otherwise.
+        task_id: Task identifier for session isolation.
+
+    Returns:
+        JSON string with tab operation result.
+    """
+    if _is_camofox_mode():
+        return json.dumps({
+            "success": False,
+            "error": "browser_tabs is not supported by the Camofox backend",
+        }, ensure_ascii=False)
+
+    effective_task_id = task_id or "default"
+
+    normalized = (action or "").strip()
+    if normalized == "list":
+        cli_args = ["list"]
+    elif normalized == "new":
+        if not target:
+            return json.dumps({
+                "success": False,
+                "error": "action='new' requires target=<url>",
+            }, ensure_ascii=False)
+        cli_args = ["new", target]
+    elif normalized == "close":
+        if not target:
+            return json.dumps({
+                "success": False,
+                "error": "action='close' requires target=<tab_index>",
+            }, ensure_ascii=False)
+        cli_args = ["close", target]
+    elif normalized.isdigit():
+        cli_args = [normalized]
+    else:
+        return json.dumps({
+            "success": False,
+            "error": f"Unknown action '{action}'. Use 'list', 'new', 'close', or a numeric index.",
+        }, ensure_ascii=False)
+
+    result = _run_browser_command(effective_task_id, "tab", cli_args)
+
+    if result.get("success"):
+        return json.dumps({
+            "success": True,
+            "data": result.get("data", {}),
+        }, ensure_ascii=False)
+    return json.dumps({
+        "success": False,
+        "error": result.get("error", "Tab operation failed"),
+    }, ensure_ascii=False)
 
 
 
@@ -2390,6 +2473,18 @@ registry.register(
     handler=lambda args, **kw: browser_press(key=args.get("key", ""), task_id=kw.get("task_id")),
     check_fn=check_browser_requirements,
     emoji="⌨️",
+)
+registry.register(
+    name="browser_tabs",
+    toolset="browser",
+    schema=_BROWSER_SCHEMA_MAP["browser_tabs"],
+    handler=lambda args, **kw: browser_tabs(
+        action=args.get("action", ""),
+        target=args.get("target"),
+        task_id=kw.get("task_id"),
+    ),
+    check_fn=check_browser_requirements,
+    emoji="📑",
 )
 
 registry.register(
